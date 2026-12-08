@@ -113,7 +113,7 @@ nothings-macros/      Cargo.toml src/{lib,entity}.rs
 | 四个 crate 各自 `cargo test --manifest-path ...` | 根 299+21；nothings-orm 40（36 单测含 16 项 WHERE 渲染断言 + 4 派生宏集成）；nothings-orm-sqlite 22（含 10 个新增条件集成）；nothings-orm-mysql 基线 29，另新增 6 个条件集成测试（已编译验证，本次环境无 `NOTHINGS_MYSQL_DSN` 未实跑） |
 | `cargo doc --no-deps` | 无 secrets 相关告警（历史记录） |
 | `cargo clippy --all-targets` | 0 error（存量 `mut_from_ref` deny 已修复）；其它存量告警不处理，只要求新增代码 0 告警 |
-| `python3 docs/ai/tools/gen_api_index.py --check` | 契约与源码一致：**571** 个公开 item（根 378 + orm 167 + sqlite 13 + mysql 13）、0 个 C-ABI 导出；`generator_version = 3`、4 个源根 / 4 个 crate |
+| `python3 docs/ai/tools/gen_api_index.py --check` | 契约与源码一致：**572** 个公开 item（根 378 + orm 168 + sqlite 13 + mysql 13）、0 个 C-ABI 导出；`generator_version = 3`、4 个源根 / 4 个 crate；契约只描述默认 feature 构建（feature-gated item 已跳过） |
 
 ## 8. 版本与变更登记
 
@@ -136,11 +136,12 @@ nothings-macros/      Cargo.toml src/{lib,entity}.rs
 | 2026-11-19 | ORM Phase 5：软删除 / 时间戳钩子 / 自动时间。字段标志 `soft_delete`/`created_at`/`updated_at`；`NOrmSchema` 三个带默认值的角色列常量 + `NOrmRelation::soft_delete_col`；`unscoped()` 与 `hard_delete()`；`NOrmDateTime::now_utc()` 零依赖 UTC 墙钟 | 非破坏性（默认值常量 + 纯追加）：未启用软删的实体 SQL 逐字节不变；契约 555 → **559 items**；新增 SD1-SD2/TM1-TM2 边界；时间戳 MySQL 连接须 `orm_tz=UTC` |
 | 2026-11-19 | ORM Phase 6：批量插入 / upsert。`NOrmRepository::insert_batch` / `upsert_batch`；`NOrmDriver::upsert_sql` 方言方法（默认 InvalidInput，SQLite/MySQL 各自实现） | 非破坏性（带默认方法 + 纯追加）：契约 559 → **564 items**；新增 BT1-BT3 边界；每批 ≤900 参数自动分块且非原子；upsert 须提供真实主键 |
 | 2026-11-19 | ORM Phase 7：补齐半实现缺口。JOIN count 用 COUNT(DISTINCT pk)；嵌套事务 savepoint（`NOrmDriver` 两个默认方法）；JOIN 左列严格白名单 + 新增 `join_on::<L,T>`；批量写入自动包事务 | 非破坏性（带默认方法 + 纯追加）：契约 564 → **571 items**；ORM2/ORM8/ORM9 边界改为已修复，BT1 改原子；单表 SQL 与未启用新特性路径逐字节不变 |
+| 2026-12-08 | ORM Phase 8：serde::Deserialize。新增可选 feature `serde`（默认关）+ 派生宏 `NOrmDeserialize`；核心类型 `NOrmValue`/`NOrmDateTime`/`NOrmUtcOffset` 手写 Deserialize（复用 parse，零新依赖）；ORM re-export serde 供宏生成代码引用 | 非破坏性（feature 默认关 + 纯追加）：契约 571 → **572 items**；生成器跳过 feature-gated item，契约只描述默认构建；需 JSON 反序列化的下游显式开启 feature 并派生 `NOrmDeserialize` |
 
 ## 9. 明确不提供
 
 - HTTP 服务 / 路由 / OpenAPI 风格的 HTTP 端点（这是库 crate）。
-- Cargo feature 开关（当前没有 `[features]` 段）。
+- Cargo feature 开关（根 crate 无 `[features]` 段；仅 `nothings-orm` 有可选 `serde` feature，默认关，见 Phase 8）。
 - AES-GCM 的 AAD、base64/hex 编解码、文件加解密、密钥内存擦除（`zeroize` 未启用）。
 - 标准 ZIP 归档（`Dir::zip` 是自定义 TLV + 压缩）。
 - SM4 / 非对称加密：`secrets::symmetric` 是预留的分类命名空间，尚未实现。

@@ -85,6 +85,8 @@
 | BT2 | **upsert 须提供真实主键** | `upsert_batch` 的 INSERT **写入主键列**（取 `pk_value()`）以便唯一键冲突检测，与纯插入排除主键相反；调用方必须为实体填真实主键，否则冲突判断失效。更新列排除主键/软删列/created_at，保留 updated_at 用本批 now。MySQL 受影响行数语义特殊（插入计 1、更新计 2），返回值只宜判「非零」不宜当作新增行数 |
 | BT3 | **upsert 方言与驱动支持** | upsert SQL 尾句由 `NOrmDriver::upsert_sql` 生成：默认实现返回 `InvalidInput`（手写驱动零破坏）；内置 SQLite=`ON CONFLICT(pk) DO UPDATE SET c=excluded.c`、MySQL=`ON DUPLICATE KEY UPDATE c=VALUES(c)`。须在表上定义主键/唯一键，否则 MySQL 的冲突子句不生效（退化为纯插入）；尾句须以空格开头，列名来自 schema 白名单 |
 | MYSQL7 | **时区自动转换的边界** | 自动转换只对 `NOrmValue::NOrmDateTime` 生效，`NOrmValue::Text` / `I64` 一律不转（避免误伤 DECIMAL/JSON/普通字符串）。`connect_with_tz` 用 `OptsBuilder::init` 下发 `SET time_zone`，但会话设置对 DATETIME 内部无效——由驱动层墙钟换算补偿，外部直写 DATETIME 的数据不保证正确。**所有 TIMESTAMP/DATETIME 列读回一律 `NOrmValue::NOrmDateTime`，`String` 字段会读到 `InvalidData`，须改用 `NOrmDateTime` 字段**。固定偏移无 DST，不支持命名时区自动夏令时；SQLite 驱动不支持自动转换（按墙钟原样写 TEXT） |
+| SDR1 | **Deserialize 需显式开启 feature 与派生** | `NOrmDeserialize` 只在 `nothings-orm` 开启可选 feature `serde` 时可用（默认关）；下游须同时 `#[derive(NOrmEntity, NOrmDeserialize)]` 才有 Deserialize impl。生成代码引用 ORM re-export 的 serde，下游无需直接依赖 serde；但调用 `serde_json::from_str` 仍需自己依赖 serde_json。仅支持无泛型命名字段结构体 |
+| SDR2 | **Deserialize 的形态与边界** | JSON 键按 `#[entity(column=..)]` 重命名（与 DB 列名一致）；关联字段（has_many/belongs_to）始终 `skip` 并用 Default 初始化，JSON 里带了也忽略；`Option<T>` 字段缺失为 None。`NOrmDateTime`/`NOrmUtcOffset` 只接受 Display 格式字符串（`YYYY-MM-DD HH:MM:SS[.ffffff]` / `+HH:MM`），非法值报错；`NOrmValue::Blob` 映射为 JSON 字节数组（非 base64 字符串）。**只提供 Deserialize，不提供 Serialize**——序列化请用下游自己的 serde derive |
 
 ## 4. 使用规则
 

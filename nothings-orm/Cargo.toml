@@ -11,3 +11,12 @@ crate-type = ["lib"]
 
 [dependencies]
 nothings-macros = { version = "0.0.3", path = "../nothings-macros" }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+
+[features]
+# 开启后：核心类型实现 serde::Deserialize，并 re-export serde 供派生宏生成代码引用。
+# 默认关闭，保持「零可选依赖」承诺；下游只用 CRUD 不需要 serde。
+serde = ["dep:serde"]
+
+[dev-dependencies]
+serde_json = "1"

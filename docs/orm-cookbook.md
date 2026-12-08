@@ -779,7 +779,7 @@ impl NOrmDriver for MyDriver {
 - 自定义错误类型（统一 `std::io::Error`）
 - SQL 日志、metrics
 
-软删除、时间戳钩子与自动时间、批量插入/upsert、嵌套事务、类型化 JOIN 均已支持，见下方新增章节；其余在 Phase 2 路线里只规划未实现，见 [`ai/spec/50-orm-design.md`](ai/spec/50-orm-design.md)。
+软删除、时间戳钩子与自动时间、批量插入/upsert、嵌套事务、类型化 JOIN、JSON 反序列化（可选 feature）均已支持，见下方新增章节；其余在 Phase 2 路线里只规划未实现，见 [`ai/spec/50-orm-design.md`](ai/spec/50-orm-design.md)。
 
 ---
 
@@ -843,6 +843,41 @@ repo.query::<T>()
     .join_on::<U, V>(NOrmJoinKind::Left, "t1", &[("id", "u_id")])
     .all()?;
 ```
+
+---
+
+## 19. 从 JSON 反序列化实体（serde）
+
+在 `Cargo.toml` 开启 ORM 的可选 feature（默认关）：
+
+```toml
+nothings-orm = { version = "0.0.1", features = ["serde"] }
+```
+
+实体同时派生两个宏：
+
+```rust
+#[derive(NOrmEntity, NOrmDeserialize)]
+#[entity(table = "users")]
+struct User {
+    #[entity(primary_key, column = "id")]
+    id: i64,
+    #[entity(column = "user_name")]      // JSON 键用列名 user_name
+    name: String,
+    #[entity(has_many = "books", target = "Book", foreign_key = "author_id")]
+    books: Vec<Book>,                    // 关联字段自动忽略
+}
+
+let user: User = serde_json::from_str(
+    r#"{"id":1,"user_name":"alice"}"#
+)?;
+```
+
+- JSON 键按 `#[entity(column = ...)]` 重命名；`Option<T>` 字段缺失自动为 None。
+- 关联字段（`has_many`/`belongs_to`）始终跳过，即使 JSON 里带了也忽略，用 Default 初始化。
+- 核心类型 `NOrmDateTime` / `NOrmUtcOffset` 从字符串解析（Display 格式），非法值报错；`NOrmValue` 支持 null/bool/整数/浮点/字符串/字节数组。
+- **只提供 Deserialize，不提供 Serialize**；序列化请用下游自己的 serde derive。
+- 仅支持无泛型命名字段结构体；派生宏生成代码引用 ORM re-export 的 serde，下游无需直接依赖 serde（但需自己依赖 serde_json 来调用 `from_str`）。
 
 ---
 

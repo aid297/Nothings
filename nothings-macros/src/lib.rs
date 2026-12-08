@@ -3,12 +3,25 @@ use quote::quote;
 use syn::{parse_macro_input, Data, DeriveInput, Fields};
 
 mod entity;
+mod deserialize;
 
 /// ORM 实体的派生宏：生成 ::nothings_orm 的 NOrmSchema 与 NOrmEntity impl。
 #[proc_macro_derive(NOrmEntity, attributes(entity))]
 pub fn derive_entity(input: TokenStream) -> TokenStream {
     let parsed = parse_macro_input!(input as DeriveInput);
     match entity::expand(parsed) {
+        Ok(tokens) => TokenStream::from(tokens),
+        Err(err) => TokenStream::from(err.to_compile_error()),
+    }
+}
+
+/// ORM 实体的 serde::Deserialize 派生宏（需 nothings-orm 开启 `serde` feature）。
+/// 生成 impl `::nothings_orm::serde::Deserialize`，按 `#[entity(column=...)]` 重命名 JSON 键；
+/// 关联字段（has_many/belongs_to）自动 skip。
+#[proc_macro_derive(NOrmDeserialize, attributes(entity))]
+pub fn derive_deserialize(input: TokenStream) -> TokenStream {
+    let parsed = parse_macro_input!(input as DeriveInput);
+    match deserialize::expand(parsed) {
         Ok(tokens) => TokenStream::from(tokens),
         Err(err) => TokenStream::from(err.to_compile_error()),
     }

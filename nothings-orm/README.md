@@ -100,6 +100,10 @@ repo.query::<User>().where_condition(cond).all()?;
 - JOIN 下 `count()` 用 `COUNT(DISTINCT t0.主键)` 避免一对多膨胀。
 - 多 JOIN 链的左列类型化校验用 `join_on::<L, T>(left_alias, on)`；详见 cookbook §18。
 
+## JSON 反序列化（可选 feature `serde`）
+
+开启 `nothings-orm` 的 `serde` feature（默认关）并给实体加 `#[derive(NOrmDeserialize)]`，即可 `serde_json::from_str::<Entity>(..)`。JSON 键按 `#[entity(column = ...)]` 重命名，关联字段自动 skip，`NOrmDateTime`/`NOrmValue` 等核心类型已实现 Deserialize。**只提供 Deserialize，不提供 Serialize**。详见 cookbook §19。
+
 ## 错误处理
 
 所有公开 API 返回 `Result<_, std::io::Error>`，调用方按 `ErrorKind` 分支：

@@ -421,8 +421,9 @@ def parse_file(path: Path) -> tuple[list[dict], list[dict]]:
             continue
         if line.startswith("#["):
             pending_attrs.append(line)
-            # skip an entire #[cfg(test)] mod test { ... } block
-            if "cfg(test)" in line:
+            # skip an entire #[cfg(test)] / #[cfg(feature = ...)] mod { ... } block
+            # 契约只描述默认 feature 构建下的公开 API，与 cfg(test) 同理。
+            if "cfg(test)" in line or re.search(r"cfg\(\s*feature\s*=", line):
                 j = i
                 while j < len(lines) and not lines[j].strip():
                     j += 1
@@ -441,6 +442,11 @@ def parse_file(path: Path) -> tuple[list[dict], list[dict]]:
             if cm:
                 cfg = cm.group(1)
         no_mangle = any("no_mangle" in a for a in attrs)
+
+        # 契约只描述默认 feature 构建：跳过 feature-gated 的 item（如 pub use serde）。
+        # 整块 mod 已在上方跳过；这里是单行 item 的情况。
+        if cfg and re.search(r"feature\s*=", cfg):
+            continue
 
         # impl blocks give methods their owner name (used by ANNOTATIONS).
         if impl_acc is not None:

@@ -467,6 +467,86 @@ impl NOrmHasSqlType for NOrmDateTime {
     const SQL_TYPE: NOrmSqlType = NOrmSqlType::Text;
 }
 
+// ==================== serde::Deserialize（feature = "serde"） ====================
+//
+// 复用已有的 `parse` / `Display`，不引入 chrono/time。序列化方向不在本模块提供：
+// 实体派生宏只需 Deserialize（把 JSON 变成实体），序列化交给用户自己的 serde derive。
+
+#[cfg(feature = "serde")]
+mod serde_de {
+    use super::*;
+    use serde::de::{self, Visitor};
+    use serde::{Deserialize, Deserializer};
+    use std::fmt;
+
+    impl<'de> Deserialize<'de> for NOrmUtcOffset {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let text = String::deserialize(d)?;
+            NOrmUtcOffset::parse(&text).map_err(de::Error::custom)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for NOrmDateTime {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let text = String::deserialize(d)?;
+            NOrmDateTime::parse(&text).map_err(de::Error::custom)
+        }
+    }
+
+    /// `NOrmValue` 的 JSON 表示：null / bool / 整数 / 浮点 / 字符串 / 字节数组 /
+    /// 日期时间字符串。`Blob` 用 base64 风格的字符串不现实（无依赖），改为
+    /// serde_bytes 风格的字节数组（JSON 里是数字数组）。
+    impl<'de> Deserialize<'de> for NOrmValue {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = NOrmValue;
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.write_str("null, bool, i64, f64, string, byte array or datetime string")
+                }
+                fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(NOrmValue::Null)
+                }
+                fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(NOrmValue::Null)
+                }
+                fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                    Ok(NOrmValue::Bool(v))
+                }
+                fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                    Ok(NOrmValue::I64(v))
+                }
+                fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                    i64::try_from(v)
+                        .map(NOrmValue::I64)
+                        .map_err(|_| E::custom("u64 超出 i64 范围"))
+                }
+                fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                    Ok(NOrmValue::F64(v))
+                }
+                fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                    // 优先尝试日期时间字符串，失败则当作普通文本。
+                    Ok(match NOrmDateTime::parse(v) {
+                        Ok(dt) => NOrmValue::NOrmDateTime(dt),
+                        Err(_) => NOrmValue::Text(v.to_string()),
+                    })
+                }
+                fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+                    self.visit_str(&v)
+                }
+                fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    let mut bytes = Vec::new();
+                    while let Some(b) = seq.next_element::<u8>()? {
+                        bytes.push(b);
+                    }
+                    Ok(NOrmValue::Blob(bytes))
+                }
+            }
+            d.deserialize_any(V)
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

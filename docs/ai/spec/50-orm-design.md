@@ -186,9 +186,22 @@ NOrmDriver::upsert_sql(table, pk, update_cols) -> String   // 默认 InvalidInpu
 
 契约 564 → **571 items**；新增/更新 ORM2/ORM8/ORM9/BT1/BT2 边界。核心/宏零改动（除 query/repository/driver 三文件）。
 
+## Phase 8：serde::Deserialize（2026-12-08 落地）
+
+实体可从 JSON 反序列化。设计要点：
+
+- **可选 feature `serde`，默认关**：`serde = ["dep:serde"]`，保持「不用就不依赖」；下游只需 CRUD 时不引入 serde。
+- **独立派生宏 `NOrmDeserialize`**：显式 `#[derive(NOrmEntity, NOrmDeserialize)]` 才生成 impl，不改变 `NOrmEntity` 行为。生成代码引用 `::nothings_orm::serde`（ORM 在 feature 开启时 re-export serde），下游无需直接依赖 serde。
+- **列名映射**：`#[entity(column = "xxx")]` → `#[serde(rename = "xxx")]`，JSON 键与 DB 列名一致；关联字段（has_many/belongs_to）`#\[serde(skip)\]` 用 Default 初始化；`Option<T>` 缺失字段自动为 None。
+- **核心类型手写 Deserialize**（复用 `parse`，零 chrono/time 依赖）：`NOrmDateTime`/`NOrmUtcOffset` 从 Display 格式字符串解析；`NOrmValue` 用自定义 Visitor 映射 null/bool/i64/f64/string/字节数组/日期时间字符串。
+- **仅支持无泛型命名字段结构体**（与 `NOrmEntity` 一致）。
+- 生成器契约只描述默认 feature 构建：`#[cfg(feature = ...)]` 的 item 与整块 mod 跳过；契约 571 → **572 items**（+ `NOrmDeserialize` 的 re-export）。
+
+用法：`cargo test --manifest-path nothings-orm/Cargo.toml --features serde`，实体加 `#[derive(NOrmDeserialize)]` 后 `serde_json::from_str::<Entity>(..)`。
+
 ## 明确不做（YAGNI）
 
-async / tokio；workspace；Cargo features；新公开错误类型；thiserror / anyhow；`serde::Deserialize` 派生；Postgres 驱动；Migration 实现（SQL JOIN、递归 Preload 与时间戳钩子已实现，见 Phase 2/3/4/5）；trybuild；连接池、缓存、复合主键、UUID 主键、SQL 日志、metrics；改 C-ABI（仓库已移除 wasm 导出层）；`cargo fmt`；新增 CI / Dockerfile / examples / Makefile。
+async / tokio；workspace；Cargo features（唯一的例外是 `serde` 可选 feature，见 Phase 8）；新公开错误类型；thiserror / anyhow；Postgres 驱动；Migration 实现（SQL JOIN、递归 Preload 与时间戳钩子已实现，见 Phase 2/3/4/5）；trybuild；连接池、缓存、复合主键、UUID 主键、SQL 日志、metrics；改 C-ABI（仓库已移除 wasm 导出层）；`cargo fmt`；新增 CI / Dockerfile / examples / Makefile。
 
 MySQL 驱动已于 2026-11-18 作为独立 crate `nothings-orm-mysql` 落地，核心 / 宏 / SQLite 驱动零改动，设计见 `spec/51-mysql-driver-design.md`；本 spec 的 Phase 1 范围与验收基线不变。
 

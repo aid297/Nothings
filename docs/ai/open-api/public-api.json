@@ -6571,6 +6571,21 @@
       "line": 13
     },
     {
+      "path": "nothings_orm::nothings_macros",
+      "module": "nothings_orm",
+      "kind": "use",
+      "name": "nothings_macros",
+      "owner": null,
+      "visibility": "pub",
+      "signature": "pub use nothings_macros::NOrmDeserialize;",
+      "cfg": null,
+      "attributes": null,
+      "status": "ok",
+      "note": null,
+      "file": "nothings-orm/src/lib.rs",
+      "line": 14
+    },
+    {
       "path": "nothings_orm::condition::NOrmOperator",
       "module": "nothings_orm::condition",
       "kind": "enum",
@@ -9626,7 +9641,7 @@
   "exports": [],
   "counts": {
     "modules": 58,
-    "items": 571,
+    "items": 572,
     "by_kind": {
       "const": 19,
       "enum": 9,
@@ -9636,11 +9651,11 @@
       "struct": 30,
       "trait": 18,
       "type": 1,
-      "use": 4
+      "use": 5
     },
     "by_status": {
       "limited": 67,
-      "ok": 425,
+      "ok": 426,
       "unimplemented": 79
     },
     "exports": 0

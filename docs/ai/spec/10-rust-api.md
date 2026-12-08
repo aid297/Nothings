@@ -148,7 +148,9 @@ pub struct HttpResponse<T> {
 | `NOrmMysqlDriver` | `connect(&str)` / `connect_with_tz(&str, NOrmUtcOffset, NOrmUtcOffset)` / `execute_ddl(&str)` | 同步 `mysql` crate（minimal-rust）；`execute_ddl` 单条原始 DDL，不参数化；`impl NOrmDriver` 的 6 个方法在 JSON 中记为 `inherited (trait method)` |
 | `NOrmUtcOffset` / `NOrmDateTime` | `NOrmUtcOffset::parse` / `NOrmDateTime::new` / `parse` / `from_unix_secs` / `now_utc` | `nothings-orm::value` 的零依赖时间类型；`NOrmValue::NOrmDateTime` 是时区转换的类型标记，`Text`/`I64` 不转 |
 
-派生宏生成的方法（`NOrmSchema` / `NOrmEntity` 的 impl）**不进 `public-api.json`**——生成器只扫源码文本，不展开过程宏。查这些 API 看 `nothings-orm/README.md`。
+派生宏生成的方法（`NOrmSchema` / `NOrmEntity` / `NOrmDeserialize` 的 impl）**不进 `public-api.json`**——生成器只扫源码文本，不展开过程宏。查这些 API 看 `nothings-orm/README.md`。
+
+- `#[derive(NOrmDeserialize)]`：开启 `nothings-orm` 的可选 `serde` feature 后可用，生成 `serde::Deserialize` impl；JSON 键按 `#[entity(column=..)]` 重命名，关联字段 skip，仅无泛型命名字段结构体。只提供 Deserialize，不提供 Serialize。详见 `spec/50` Phase 8。
 
 ## 3. 易错签名速查
 
