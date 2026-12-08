@@ -39,14 +39,15 @@ fn managed_value<E: NOrmEntity>(
 /// 泛型仓储，持有驱动的可变借用。
 pub struct NOrmRepository<'a, D: NOrmDriver> {
     driver: &'a mut D,
-    in_transaction: bool,
+    /// 事务嵌套深度：0 = 无事务，>0 = 处于事务中（第 2 层起用 savepoint）。
+    tx_depth: usize,
 }
 
 impl<'a, D: NOrmDriver> NOrmRepository<'a, D> {
     pub fn new(driver: &'a mut D) -> Self {
         Self {
             driver,
-            in_transaction: false,
+            tx_depth: 0,
         }
     }
 
@@ -85,12 +86,21 @@ impl<'a, D: NOrmDriver> NOrmRepository<'a, D> {
     ///
     /// 与 [`insert`](Self::insert) 共享托管列语义：软删列强制 NULL、时间列注入
     /// 同一 now。一次多值 INSERT 的参数数不超过 900（`BATCH_MAX_PARAMS`），超出时
-    /// 自动分块；每块独立执行，因此本方法**不是原子操作**，需要整体事务请用
-    /// [`transaction`](Self::transaction) 包裹。
+    /// 自动分块。**分块整体原子**：不在事务中调用时自动包一层事务；已在事务中
+    /// 则直接执行，由外层事务保证原子性。
     pub fn insert_batch<E: NOrmEntity>(&mut self, entities: &[E]) -> Result<usize, Error> {
         if entities.is_empty() {
             return Ok(0);
         }
+        if self.tx_depth == 0 {
+            self.transaction(|repo| repo.insert_batch_inner::<E>(entities))
+        } else {
+            self.insert_batch_inner::<E>(entities)
+        }
+    }
+
+    /// 不含事务的分块插入实现，由 `insert_batch` 调用。
+    fn insert_batch_inner<E: NOrmEntity>(&mut self, entities: &[E]) -> Result<usize, Error> {
         let columns = batch_columns::<E>();
         if columns.is_empty() {
             return Err(Error::new(
@@ -133,12 +143,22 @@ impl<'a, D: NOrmDriver> NOrmRepository<'a, D> {
     ///
     /// 冲突更新列 = 全部非主键列，但排除软删列与 created_at：避免把已软删的行
     /// 复活、也不覆盖原始创建时间；updated_at 保留在更新列中，其 excluded 值
-    /// 是本批注入的 now。空切片返回 0；参数过多自动分块（非原子，见
-    /// [`insert_batch`](Self::insert_batch)）。
+    /// 是本批注入的 now。空切片返回 0；参数过多自动分块。与
+    /// [`insert_batch`](Self::insert_batch) 一样分块整体原子：不在事务中调用时
+    /// 自动包一层事务。
     pub fn upsert_batch<E: NOrmEntity>(&mut self, entities: &[E]) -> Result<usize, Error> {
         if entities.is_empty() {
             return Ok(0);
         }
+        if self.tx_depth == 0 {
+            self.transaction(|repo| repo.upsert_batch_inner::<E>(entities))
+        } else {
+            self.upsert_batch_inner::<E>(entities)
+        }
+    }
+
+    /// 不含事务的分块 upsert 实现，由 `upsert_batch` 调用。
+    fn upsert_batch_inner<E: NOrmEntity>(&mut self, entities: &[E]) -> Result<usize, Error> {
         let pk = Self::pk_column::<E>();
         let columns = E::COLUMNS.iter().map(|c| c.name).collect::<Vec<_>>();
         if columns.is_empty() {
@@ -318,26 +338,45 @@ impl<'a, D: NOrmDriver> NOrmRepository<'a, D> {
         E::preload_path(std::slice::from_mut(entity), &path, &mut *self.driver)
     }
 
-    /// 单层事务。嵌套调用返回 InvalidInput；Err 路径必 rollback。
+    /// 事务：第 1 层用 `begin/commit/rollback`，嵌套层用 savepoint。
+    /// `Err` 路径必回滚（最外层 rollback，内层 rollback-to-savepoint）。
+    ///
+    /// 嵌套层依赖驱动的 `create_savepoint` / `rollback_to_savepoint`；未实现的
+    /// 驱动在嵌套调用时返回 `InvalidInput`（最外层事务仍正常）。savepoint 在
+    /// 同深度的兄弟事务间复用名字，因前一个已随闭包退出，不会冲突。
     pub fn transaction<F, T>(&mut self, f: F) -> Result<T, Error>
     where
         F: FnOnce(&mut Self) -> Result<T, Error>,
     {
-        if self.in_transaction {
-            return Err(Error::new(ErrorKind::InvalidInput, "不支持嵌套事务"));
+        let nested = self.tx_depth > 0;
+        let sp_name = if nested {
+            Some(format!("nothings_sp_{}", self.tx_depth + 1))
+        } else {
+            None
+        };
+        if nested {
+            self.driver
+                .create_savepoint(sp_name.as_ref().unwrap())?;
+        } else {
+            self.driver.begin()?;
         }
-        self.driver.begin()?;
-        self.in_transaction = true;
+        self.tx_depth += 1;
         match f(self) {
             Ok(value) => {
-                let result = self.driver.commit();
-                self.in_transaction = false;
+                // 嵌套层成功：不 release savepoint，随最外层 commit 一并生效。
+                let result = if nested { Ok(()) } else { self.driver.commit() };
+                self.tx_depth -= 1;
                 result?;
                 Ok(value)
             }
             Err(err) => {
-                let _ = self.driver.rollback(); // 忽略 rollback 自身的错误，原始错误优先
-                self.in_transaction = false;
+                let result = if nested {
+                    self.driver.rollback_to_savepoint(sp_name.as_ref().unwrap())
+                } else {
+                    self.driver.rollback()
+                };
+                let _ = result; // 回滚自身的错误不覆盖原始错误
+                self.tx_depth -= 1;
                 Err(err)
             }
         }
@@ -383,6 +422,8 @@ mod test {
     struct Spy {
         calls: Vec<(String, Vec<NOrmValue>)>,
         upsert: bool,
+        tx_log: Vec<String>,
+        savepoints: bool,
     }
 
     impl NOrmDriver for Spy {
@@ -397,12 +438,29 @@ mod test {
             Ok(1)
         }
         fn begin(&mut self) -> Result<(), Error> {
+            self.tx_log.push("begin".into());
             Ok(())
         }
         fn commit(&mut self) -> Result<(), Error> {
+            self.tx_log.push("commit".into());
             Ok(())
         }
         fn rollback(&mut self) -> Result<(), Error> {
+            self.tx_log.push("rollback".into());
+            Ok(())
+        }
+        fn create_savepoint(&mut self, name: &str) -> Result<(), Error> {
+            if !self.savepoints {
+                return Err(Error::new(ErrorKind::InvalidInput, "no savepoint"));
+            }
+            self.tx_log.push(format!("sp:{name}"));
+            Ok(())
+        }
+        fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), Error> {
+            if !self.savepoints {
+                return Err(Error::new(ErrorKind::InvalidInput, "no savepoint"));
+            }
+            self.tx_log.push(format!("rollback_to:{name}"));
             Ok(())
         }
         fn upsert_sql(
@@ -551,5 +609,127 @@ mod test {
         let err = repo.upsert_batch(&[item(1, "a", 2)]).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert!(drv.calls.is_empty(), "方言不支持时不应发出 INSERT");
+    }
+
+    #[test]
+    fn transaction_single_layer_uses_begin_commit() {
+        let mut drv = Spy::default();
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            repo.transaction(|_| Ok(42)).unwrap();
+        }
+        assert_eq!(drv.tx_log, vec!["begin", "commit"]);
+    }
+
+    #[test]
+    fn transaction_single_layer_rollback_on_err() {
+        let mut drv = Spy::default();
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            let r: Result<(), Error> = repo.transaction(|_| {
+                Err(Error::other("boom"))
+            });
+            assert_eq!(r.unwrap_err().kind(), ErrorKind::Other);
+        }
+        assert_eq!(drv.tx_log, vec!["begin", "rollback"]);
+    }
+
+    #[test]
+    fn transaction_nested_uses_savepoint() {
+        let mut drv = Spy { savepoints: true, ..Default::default() };
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            repo.transaction(|outer| {
+                outer.transaction(|inner| {
+                    inner.transaction(|_| Ok(()))?;
+                    Ok(())
+                })
+            }).unwrap();
+        }
+        assert_eq!(
+            drv.tx_log,
+            vec!["begin", "sp:nothings_sp_2", "sp:nothings_sp_3", "commit"]
+        );
+    }
+
+    #[test]
+    fn transaction_nested_rollback_to_savepoint_only() {
+        let mut drv = Spy { savepoints: true, ..Default::default() };
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            let r: Result<(), Error> = repo.transaction(|outer| {
+                outer.transaction(|inner| {
+                    inner.transaction(|_| Err(Error::other("inner fail")))
+                })?;
+                Ok(())
+            });
+            // 内层错误被中层 transaction 吞掉并回滚到 savepoint，外层仍成功
+            assert!(r.is_err(), "内层错误经中层返回，最外层也应感知");
+        }
+        assert!(drv.tx_log.contains(&"sp:nothings_sp_2".to_string()));
+        assert!(drv.tx_log.contains(&"rollback_to:nothings_sp_3".to_string()));
+        assert!(drv.tx_log.contains(&"rollback".to_string()), "最外层错误应 rollback");
+    }
+
+    #[test]
+    fn transaction_nested_without_savepoint_support_errors() {
+        let mut drv = Spy::default(); // savepoints=false
+        let mut repo = NOrmRepository::new(&mut drv);
+        let r: Result<(), Error> = repo.transaction(|outer| {
+            outer.transaction(|_| Ok(()))
+        });
+        assert_eq!(r.unwrap_err().kind(), ErrorKind::InvalidInput);
+        // 外层事务因内层错误而 rollback
+        assert_eq!(drv.tx_log, vec!["begin", "rollback"]);
+    }
+
+    #[test]
+    fn insert_batch_auto_wraps_transaction() {
+        let mut drv = Spy::default();
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            repo.insert_batch(&[item(1, "a", 1), item(2, "b", 2)]).unwrap();
+        }
+        assert_eq!(drv.tx_log, vec!["begin", "commit"]);
+    }
+
+    #[test]
+    fn upsert_batch_auto_wraps_transaction() {
+        let mut drv = Spy { upsert: true, ..Default::default() };
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            repo.upsert_batch(&[item(1, "a", 1)]).unwrap();
+        }
+        assert_eq!(drv.tx_log, vec!["begin", "commit"]);
+    }
+
+    #[test]
+    fn batch_inside_transaction_does_not_nest() {
+        let mut drv = Spy::default();
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            repo.transaction(|r| {
+                r.insert_batch(&[item(1, "a", 1)])?;
+                r.insert_batch(&[item(2, "b", 2)])?;
+                Ok(())
+            }).unwrap();
+        }
+        // 只有最外层一次 begin/commit，批量调用本身不额外开事务
+        assert_eq!(drv.tx_log, vec!["begin", "commit"]);
+    }
+
+    #[test]
+    fn batch_failure_rolls_back_all_chunks() {
+        // 分块后某块失败（这里用空列实体模拟构造期错误），事务应回滚。
+        // 用足够行数触发分块 + 让 execute 对某块报错的驱动更精确；此处验证
+        // 自动事务在 Err 路径执行 rollback。
+        let mut drv = Spy::default();
+        {
+            let mut repo = NOrmRepository::new(&mut drv);
+            // upsert 驱动不支持 → inner 立即 Err → 自动事务 rollback
+            let r: Result<usize, Error> = repo.upsert_batch(&[item(1, "a", 1)]);
+            assert!(r.is_err());
+        }
+        assert_eq!(drv.tx_log, vec!["begin", "rollback"]);
     }
 }

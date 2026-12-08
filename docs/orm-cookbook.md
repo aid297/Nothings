@@ -779,7 +779,7 @@ impl NOrmDriver for MyDriver {
 - 自定义错误类型（统一 `std::io::Error`）
 - SQL 日志、metrics
 
-软删除、时间戳钩子与自动时间、批量插入/upsert 均已支持，见下方新增章节；其余在 Phase 2 路线里只规划未实现，见 [`ai/spec/50-orm-design.md`](ai/spec/50-orm-design.md)。
+软删除、时间戳钩子与自动时间、批量插入/upsert、嵌套事务、类型化 JOIN 均已支持，见下方新增章节；其余在 Phase 2 路线里只规划未实现，见 [`ai/spec/50-orm-design.md`](ai/spec/50-orm-design.md)。
 
 ---
 
@@ -825,8 +825,24 @@ let n = repo.upsert_batch(&rows)?;   // 未实现 upsert_sql 的驱动返回 Inv
 - `insert_batch(&[E]) -> usize`：空切片返回 0 且不发 SQL；软删列强制 NULL、时间列注入同一 now。
 - `upsert_batch(&[E]) -> usize`：**须提供真实主键**（`pk_value()`），否则冲突判断失效；更新列排除主键/软删列/created_at，保留 updated_at。MySQL 受影响行数「新增计 1、更新计 2」，只宜判非零。
 - 方言由驱动实现：SQLite `ON CONFLICT(pk) DO UPDATE SET c = excluded.c`；MySQL `ON DUPLICATE KEY UPDATE c = VALUES(c)`。手写驱动可用 `NOrmDriver::upsert_sql` 默认实现（返回 `InvalidInput`）。
-- 分块：单条 INSERT 参数不超过 900，自动分块、**非原子**；要整体回滚请用 `repo.transaction(|repo| { ... })` 包裹。
-- 需整体一致性的大批量写入推荐包一层事务；upsert 要求目标表有主键/唯一键。
+- 分块：单条 INSERT 参数不超过 900，自动分块；**全批原子**——不在事务中调用时自动包一层事务，已在事务中则复用外层事务，无需手动包裹。
+- upsert 要求目标表有主键/唯一键。
+
+---
+
+## 18. 嵌套事务、JOIN count 与类型化 JOIN
+
+- **嵌套事务**：`repo.transaction(|r| r.transaction(|r2| ...))` 现在可用——第 1 层用 `BEGIN/COMMIT/ROLLBACK`，嵌套层用 savepoint。错误时内层回滚到 savepoint、不影响外层继续；最外层错误整体回滚。依赖驱动实现 `create_savepoint`/`rollback_to_savepoint`（SQLite/MySQL 内置支持，手写驱动未实现时嵌套报 `InvalidInput`）。
+- **JOIN count 去重**：JOIN 下 `count()` 用 `COUNT(DISTINCT t0.主键)`，一对多不再膨胀；单表 `COUNT(*)` 不变。
+- **类型化 JOIN**：`join()` 的 ON 左列现按主表列白名单严格校验；多 JOIN 链里左列属于前序 JOIN 表时，用 `join_on::<左实体, 右实体>(kind, "t1", &[("左列", "右列")])` 指定左实体类型与别名，两侧都走 schema 白名单：
+
+```rust
+// T JOIN U ON t0.a = t1.t_a，再 LEFT JOIN V ON t1.id = t2.u_id
+repo.query::<T>()
+    .join::<U>(NOrmJoinKind::Inner, &[("a", "t_a")])
+    .join_on::<U, V>(NOrmJoinKind::Left, "t1", &[("id", "u_id")])
+    .all()?;
+```
 
 ---
 

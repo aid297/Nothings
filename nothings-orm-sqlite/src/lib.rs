@@ -137,6 +137,18 @@ impl NOrmDriver for NOrmSqliteDriver {
         self.conn.execute_batch("ROLLBACK").map_err(to_io)
     }
 
+    fn create_savepoint(&mut self, name: &str) -> Result<(), Error> {
+        self.conn
+            .execute_batch(&format!("SAVEPOINT {name}"))
+            .map_err(to_io)
+    }
+
+    fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), Error> {
+        self.conn
+            .execute_batch(&format!("ROLLBACK TO {name}"))
+            .map_err(to_io)
+    }
+
     fn upsert_sql(
         &self,
         _table: &str,

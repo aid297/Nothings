@@ -182,3 +182,22 @@ fn upsert_preserves_soft_deleted_and_created_at() {
     assert!(got.deleted_at.is_some(), "软删行不应被 upsert 复活");
     assert_eq!(got.created_at, created_before, "created_at 不应被 upsert 覆盖");
 }
+
+#[test]
+fn batch_insert_unique_violation_rolls_back() {
+    let mut driver = NOrmSqliteDriver::in_memory().unwrap();
+    driver
+        .execute_batch(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, qty INTEGER NOT NULL);",
+        )
+        .unwrap();
+    let mut repo = NOrmRepository::new(&mut driver);
+    // 先插入一行 name="dup"
+    repo.insert_batch(&[item(1, "dup", 1)]).unwrap();
+    // 批量中第一行 name="ok" 可插入，第二行 name="dup" 冲突 → 整批回滚
+    let err = repo
+        .insert_batch(&[item(2, "ok", 2), item(3, "dup", 3)])
+        .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(repo.query::<Item>().count().unwrap(), 1, "冲突批次应整体回滚，只留先前插入的 1 行");
+}

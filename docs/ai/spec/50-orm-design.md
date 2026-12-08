@@ -175,6 +175,17 @@ NOrmDriver::upsert_sql(table, pk, update_cols) -> String   // 默认 InvalidInpu
 - 分块：单条多值 INSERT 参数不超过 `BATCH_MAX_PARAMS`(900)，按每行列数算每块行数自动分块；每块独立执行，**非原子**，需整体事务用 `transaction` 包裹。
 - 驱动两处 `upsert_sql` 实现约 8 行，核心/宏零改动；MySQL 受影响行数语义特殊（新增 1 / 更新 2），见 spec/30 BT2。
 
+## Phase 7：补齐半实现缺口（2026-11-19 落地）
+
+修复（二）类缺口中 4 项可修复项，3 项设计取舍（时区 DST、MySQL 类型降级、JOIN 对象聚合）保持不动：
+
+- **JOIN count 去重**：JOIN 下 `count()` 改用 `COUNT(DISTINCT t0.<pk>)`，修一对多膨胀；单表 `COUNT(*)` 不变。
+- **嵌套事务**：`NOrmDriver` 加 `create_savepoint` / `rollback_to_savepoint` 默认方法（默认 `InvalidInput`，手写驱动零破坏）；Repository 用 `tx_depth` 计数，第 1 层 begin/commit/rollback、嵌套层 savepoint；SQLite `SAVEPOINT`/`ROLLBACK TO`、MySQL 同名（多 `SAVEPOINT` 关键字）。
+- **JOIN 左列类型化**：`join()` 左列改为按 `E::COLUMNS` 严格校验（不再 fallback 裸标识符）；新增 `join_on::<L, T>(left_alias, on)` 支持多 JOIN 链，左列按 `L::COLUMNS` 白名单、`left_alias` 须安全标识符且由调用方保证与 JOIN 顺序一致。
+- **批量写入原子化**：`insert_batch` / `upsert_batch` 在 `tx_depth == 0` 时自动包一层事务，分块全批原子；已在事务中则复用外层。驱动零改动（复用事务方法）。
+
+契约 564 → **571 items**；新增/更新 ORM2/ORM8/ORM9/BT1/BT2 边界。核心/宏零改动（除 query/repository/driver 三文件）。
+
 ## 明确不做（YAGNI）
 
 async / tokio；workspace；Cargo features；新公开错误类型；thiserror / anyhow；`serde::Deserialize` 派生；Postgres 驱动；Migration 实现（SQL JOIN、递归 Preload 与时间戳钩子已实现，见 Phase 2/3/4/5）；trybuild；连接池、缓存、复合主键、UUID 主键、SQL 日志、metrics；改 C-ABI（仓库已移除 wasm 导出层）；`cargo fmt`；新增 CI / Dockerfile / examples / Makefile。

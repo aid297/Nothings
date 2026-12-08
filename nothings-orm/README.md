@@ -92,7 +92,13 @@ repo.query::<User>().where_condition(cond).all()?;
 
 - `repo.insert_batch(&[E]) -> usize`：批量插入，排除主键依赖自增，托管列语义同 `insert`。
 - `repo.upsert_batch(&[E]) -> usize`：按主键/唯一键 upsert，**须为实体填真实主键**；更新列排除主键/软删列/created_at。
-- 方言由 `NOrmDriver::upsert_sql` 提供（默认 `InvalidInput`，SQLite/MySQL 内置实现）。单条 INSERT 参数 ≤900 自动分块、**非原子**，需整体事务请用 `transaction`。详见 cookbook §17。
+- 方言由 `NOrmDriver::upsert_sql` 提供（默认 `InvalidInput`，SQLite/MySQL 内置实现）。单条 INSERT 参数 ≤900 自动分块、**全批原子**（不在事务中时自动包一层事务）。详见 cookbook §17。
+
+## 事务与 JOIN
+
+- `transaction` 支持嵌套：最外层 `begin/commit/rollback`，嵌套层用 savepoint（驱动未实现 `create_savepoint` 时嵌套报 `InvalidInput`）。
+- JOIN 下 `count()` 用 `COUNT(DISTINCT t0.主键)` 避免一对多膨胀。
+- 多 JOIN 链的左列类型化校验用 `join_on::<L, T>(left_alias, on)`；详见 cookbook §18。
 
 ## 错误处理
 

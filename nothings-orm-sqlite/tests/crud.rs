@@ -149,11 +149,32 @@ fn test_transaction_commit_and_rollback() {
 }
 
 #[test]
-fn test_nested_transaction_rejected() {
+fn test_nested_transaction_savepoint_rollback() {
     let mut driver = setup();
     let mut repo = NOrmRepository::new(&mut driver);
-    let err = repo
-        .transaction(|repo| repo.transaction(|_| Ok(())))
-        .unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::InvalidInput);
+
+    // 外层事务：插 A；内层 savepoint 插 B 后 Err → 回滚到 savepoint；
+    // 外层捕获内层错误后插 C 并成功提交。最终应只有 A、C，B 被回滚。
+    repo.transaction(|outer| {
+        outer
+            .insert(&User { id: 0, name: "A".into(), email: None })
+            .unwrap();
+        let inner: Result<(), std::io::Error> = outer.transaction(|sp| {
+            sp.insert(&User { id: 0, name: "B".into(), email: None })?;
+            Err(std::io::Error::other("inner fail"))
+        });
+        assert!(inner.is_err());
+        // 内层回滚后，外层事务仍可用
+        outer
+            .insert(&User { id: 0, name: "C".into(), email: None })
+            .unwrap();
+        Ok(())
+    })
+    .unwrap();
+
+    let all = repo.find_all::<User>().unwrap();
+    let names: Vec<_> = all.iter().map(|u| u.name.as_str()).collect();
+    assert!(names.contains(&"A") && names.contains(&"C"), "外层提交应生效");
+    assert!(!names.contains(&"B"), "内层 savepoint 回滚后 B 不应存在");
+    assert_eq!(names.len(), 2);
 }

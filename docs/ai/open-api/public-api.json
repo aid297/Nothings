@@ -7067,6 +7067,38 @@
       "line": 24
     },
     {
+      "path": "nothings_orm::driver::NOrmDriver::create_savepoint",
+      "module": "nothings_orm::driver",
+      "kind": "fn",
+      "name": "create_savepoint",
+      "owner": "NOrmDriver",
+      "visibility": "inherited (trait method)",
+      "signature": "fn create_savepoint(&mut self, _name: &str) -> Result<(), Error>",
+      "cfg": null,
+      "attributes": null,
+      "status": "limited",
+      "note": "ORM3: 嵌套事务 savepoint 支持，默认返回 InvalidInput（手写驱动零破坏）；内置 SQLite/MySQL 已实现",
+      "platform": "all",
+      "file": "nothings-orm/src/driver.rs",
+      "line": 31
+    },
+    {
+      "path": "nothings_orm::driver::NOrmDriver::rollback_to_savepoint",
+      "module": "nothings_orm::driver",
+      "kind": "fn",
+      "name": "rollback_to_savepoint",
+      "owner": "NOrmDriver",
+      "visibility": "inherited (trait method)",
+      "signature": "fn rollback_to_savepoint(&mut self, _name: &str) -> Result<(), Error>",
+      "cfg": null,
+      "attributes": null,
+      "status": "limited",
+      "note": "ORM3: 回滚到 savepoint（不释放，随外层事务结束清理），默认返回 InvalidInput",
+      "platform": "all",
+      "file": "nothings-orm/src/driver.rs",
+      "line": 40
+    },
+    {
       "path": "nothings_orm::driver::NOrmDriver::upsert_sql",
       "module": "nothings_orm::driver",
       "kind": "fn",
@@ -7080,7 +7112,7 @@
       "note": "BT3: 方言尾句默认返回 InvalidInput（手写驱动零破坏）；内置 SQLite 用 ON CONFLICT DO UPDATE、MySQL 用 ON DUPLICATE KEY UPDATE；返回值须以空格开头，列名来自 schema 白名单",
       "platform": "all",
       "file": "nothings-orm/src/driver.rs",
-      "line": 42
+      "line": 63
     },
     {
       "path": "nothings_orm::entity::NOrmEntity",
@@ -7504,10 +7536,26 @@
       "cfg": null,
       "attributes": null,
       "status": "limited",
-      "note": "JOIN1: ON 列名须为安全标识符且右列按 T::COLUMNS 白名单校验，错误延后到终结方法报 InvalidInput；多 JOIN 链左列只做标识符校验",
+      "note": "JOIN1: ON 左右列均按主表 E::COLUMNS 白名单校验（不再 fallback 裸标识符），右列另按 T::COLUMNS 校验；错误延后到终结方法报 InvalidInput；多 JOIN 链左列属前序表请用 join_on",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
       "line": 177
+    },
+    {
+      "path": "nothings_orm::query::NOrmQueryBuilder::join_on",
+      "module": "nothings_orm::query",
+      "kind": "fn",
+      "name": "join_on",
+      "owner": "NOrmQueryBuilder",
+      "visibility": "pub",
+      "signature": "pub fn join_on<L: NOrmSchema, T: NOrmEntity>(&mut self, kind: NOrmJoinKind, left_alias: &str, on: &[(&str, &str)]) -> &mut Self",
+      "cfg": null,
+      "attributes": null,
+      "status": "limited",
+      "note": "JOIN5: 类型化多表 JOIN，左列按 L::COLUMNS 白名单校验、left_alias 须为安全标识符（通常 t1..tn）且调用方保证与实际 JOIN 顺序一致；右列按 T::COLUMNS 校验；错误延后报 InvalidInput",
+      "platform": "all",
+      "file": "nothings-orm/src/query.rs",
+      "line": 195
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::where_qualified",
@@ -7523,7 +7571,7 @@
       "note": "JOIN2: T 列名必须在 T::COLUMNS 白名单内，且 alias 须与已声明 JOIN 的 tn 对应；错误延后报 InvalidInput",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 221
+      "line": 259
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::where_in_subquery",
@@ -7539,7 +7587,7 @@
       "note": "JOIN3: 子查询 SQL 是调用方字面量（禁止拼用户输入），值须走 NOrmSubquery::with_params 参数化",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 234
+      "line": 272
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::where_not_in_subquery",
@@ -7555,7 +7603,7 @@
       "note": "JOIN3: 同 where_in_subquery",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 239
+      "line": 277
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::where_exists",
@@ -7571,7 +7619,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 244
+      "line": 282
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::where_not_exists",
@@ -7587,7 +7635,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 249
+      "line": 287
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::order_by",
@@ -7603,7 +7651,7 @@
       "note": "ORM2: 列名必须在 E::COLUMNS 白名单内",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 253
+      "line": 291
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::limit",
@@ -7619,7 +7667,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 261
+      "line": 299
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::offset",
@@ -7635,7 +7683,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 266
+      "line": 304
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::preload",
@@ -7651,7 +7699,7 @@
       "note": "PL1: 支持点分路径 books.comments；首段构造期校验（错则延后报 InvalidInput 且零 SQL），后续段执行期逐层校验；重叠路径自动保留最长；每批最多 NORM_PRELOAD_CHUNK_SIZE(500) 键；需 E: NOrmPreload",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 278
+      "line": 316
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::unscoped",
@@ -7667,7 +7715,7 @@
       "note": "SD1: 跳过软删除自动过滤，仅影响读；delete/hard_delete/update 不受影响；须在终结方法前调用",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 319
+      "line": 357
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::all",
@@ -7683,7 +7731,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 436
+      "line": 474
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::all_with",
@@ -7699,7 +7747,7 @@
       "note": "JOIN4: 要求至少一条 JOIN，元组须为 1~4 元且元素个数与 JOIN 数+1 一致，否则报 InvalidInput",
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 464
+      "line": 502
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::one",
@@ -7715,7 +7763,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 484
+      "line": 522
     },
     {
       "path": "nothings_orm::query::NOrmQueryBuilder::count",
@@ -7731,7 +7779,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 494
+      "line": 532
     },
     {
       "path": "nothings_orm::query::NOrmValue::to_i64",
@@ -7747,7 +7795,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/query.rs",
-      "line": 691
+      "line": 734
     },
     {
       "path": "nothings_orm::repository::NOrmRepository",
@@ -7778,7 +7826,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 46
+      "line": 47
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::insert",
@@ -7794,7 +7842,7 @@
       "note": "TM3: deleted_at 强制写 NULL；created_at/updated_at 注入 now_utc 并覆盖实体自带值",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 58
+      "line": 59
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::insert_batch",
@@ -7807,10 +7855,10 @@
       "cfg": null,
       "attributes": null,
       "status": "limited",
-      "note": "BT1: 批量插入返回总行数，空切片返回 0；排除主键依赖自增；托管列同 insert；每批<=900 参数自动分块，非原子，需整体事务请用 transaction",
+      "note": "BT1: 批量插入返回总行数，空切片返回 0；排除主键依赖自增；托管列同 insert；每批<=900 参数自动分块；不在事务中调用时自动包事务保证全批原子，已在事务中则复用外层事务",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 90
+      "line": 91
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::upsert_batch",
@@ -7823,10 +7871,10 @@
       "cfg": null,
       "attributes": null,
       "status": "limited",
-      "note": "BT2: 按主键/唯一键 upsert，须为实体提供真实主键值（INSERT 写入主键列）；更新列排除主键/软删列/created_at，保留 updated_at；依赖驱动 upsert_sql，不支持则 InvalidInput；分块非原子",
+      "note": "BT2: 按主键/唯一键 upsert，须为实体提供真实主键值（INSERT 写入主键列）；更新列排除主键/软删列/created_at，保留 updated_at；依赖驱动 upsert_sql，不支持则 InvalidInput；分块自动包事务保证原子",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 138
+      "line": 149
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::get",
@@ -7842,7 +7890,7 @@
       "note": "ORM4: 未找到返回 NotFound；find_one 则返 Ok(None)",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 195
+      "line": 215
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::find_one",
@@ -7858,7 +7906,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 206
+      "line": 226
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::find_all",
@@ -7874,7 +7922,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 212
+      "line": 232
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::update",
@@ -7890,7 +7938,7 @@
       "note": "TM2: created_at 从 SET 排除以保护原值；updated_at 注入 now_utc；有软删时只影响未删行",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 221
+      "line": 241
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::delete",
@@ -7906,7 +7954,7 @@
       "note": "SD2: 声明 soft_delete 时改为 UPDATE deleted_at=now() 且只影响 deleted_at IS NULL 的行；未声明则物理删除",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 272
+      "line": 292
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::hard_delete",
@@ -7922,7 +7970,7 @@
       "note": "SD3: 始终物理删除并绕过软删除，不可恢复",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 289
+      "line": 309
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::query",
@@ -7938,7 +7986,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 298
+      "line": 318
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::load_relation",
@@ -7954,7 +8002,7 @@
       "note": "PL5: 单实体原地填充，支持点分路径；逐实体调用产生 N+1，批量请用 query().preload(..)",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 306
+      "line": 326
     },
     {
       "path": "nothings_orm::repository::NOrmRepository::transaction",
@@ -7967,10 +8015,10 @@
       "cfg": null,
       "attributes": null,
       "status": "limited",
-      "note": "ORM3: 只支持单层事务，嵌套返回 InvalidInput；Err 路径自动 rollback",
+      "note": "ORM3: 第 1 层用 begin/commit/rollback，嵌套层用 savepoint（依赖驱动 create_savepoint/rollback_to_savepoint，未实现则嵌套报 InvalidInput）；Err 路径必回滚（最外层 rollback、内层 rollback-to）",
       "platform": "all",
       "file": "nothings-orm/src/repository.rs",
-      "line": 322
+      "line": 347
     },
     {
       "path": "nothings_orm::row::NOrmRow",
@@ -9320,6 +9368,38 @@
       "line": 136
     },
     {
+      "path": "nothings_orm_sqlite::NOrmSqliteDriver::create_savepoint",
+      "module": "nothings_orm_sqlite",
+      "kind": "fn",
+      "name": "create_savepoint",
+      "owner": "NOrmSqliteDriver",
+      "visibility": "inherited (trait method)",
+      "signature": "fn create_savepoint(&mut self, name: &str) -> Result<(), Error>",
+      "cfg": null,
+      "attributes": null,
+      "status": "ok",
+      "note": null,
+      "platform": "all",
+      "file": "nothings-orm-sqlite/src/lib.rs",
+      "line": 140
+    },
+    {
+      "path": "nothings_orm_sqlite::NOrmSqliteDriver::rollback_to_savepoint",
+      "module": "nothings_orm_sqlite",
+      "kind": "fn",
+      "name": "rollback_to_savepoint",
+      "owner": "NOrmSqliteDriver",
+      "visibility": "inherited (trait method)",
+      "signature": "fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), Error>",
+      "cfg": null,
+      "attributes": null,
+      "status": "ok",
+      "note": null,
+      "platform": "all",
+      "file": "nothings-orm-sqlite/src/lib.rs",
+      "line": 146
+    },
+    {
       "path": "nothings_orm_sqlite::NOrmSqliteDriver::upsert_sql",
       "module": "nothings_orm_sqlite",
       "kind": "fn",
@@ -9333,7 +9413,7 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm-sqlite/src/lib.rs",
-      "line": 140
+      "line": 152
     },
     {
       "path": "nothings_orm_mysql::NOrmMysqlDriver",
@@ -9495,6 +9575,38 @@
       "line": 306
     },
     {
+      "path": "nothings_orm_mysql::NOrmMysqlDriver::create_savepoint",
+      "module": "nothings_orm_mysql",
+      "kind": "fn",
+      "name": "create_savepoint",
+      "owner": "NOrmMysqlDriver",
+      "visibility": "inherited (trait method)",
+      "signature": "fn create_savepoint(&mut self, name: &str) -> Result<(), Error>",
+      "cfg": null,
+      "attributes": null,
+      "status": "ok",
+      "note": null,
+      "platform": "all",
+      "file": "nothings-orm-mysql/src/lib.rs",
+      "line": 310
+    },
+    {
+      "path": "nothings_orm_mysql::NOrmMysqlDriver::rollback_to_savepoint",
+      "module": "nothings_orm_mysql",
+      "kind": "fn",
+      "name": "rollback_to_savepoint",
+      "owner": "NOrmMysqlDriver",
+      "visibility": "inherited (trait method)",
+      "signature": "fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), Error>",
+      "cfg": null,
+      "attributes": null,
+      "status": "ok",
+      "note": null,
+      "platform": "all",
+      "file": "nothings-orm-mysql/src/lib.rs",
+      "line": 316
+    },
+    {
       "path": "nothings_orm_mysql::NOrmMysqlDriver::upsert_sql",
       "module": "nothings_orm_mysql",
       "kind": "fn",
@@ -9508,18 +9620,18 @@
       "note": null,
       "platform": "all",
       "file": "nothings-orm-mysql/src/lib.rs",
-      "line": 310
+      "line": 322
     }
   ],
   "exports": [],
   "counts": {
     "modules": 58,
-    "items": 564,
+    "items": 571,
     "by_kind": {
       "const": 19,
       "enum": 9,
       "field": 40,
-      "fn": 439,
+      "fn": 446,
       "macro": 4,
       "struct": 30,
       "trait": 18,
@@ -9527,8 +9639,8 @@
       "use": 4
     },
     "by_status": {
-      "limited": 64,
-      "ok": 421,
+      "limited": 67,
+      "ok": 425,
       "unimplemented": 79
     },
     "exports": 0

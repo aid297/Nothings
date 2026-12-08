@@ -179,14 +179,46 @@ impl<'a, E: NOrmEntity, D: NOrmDriver> NOrmQueryBuilder<'a, E, D> {
         kind: NOrmJoinKind,
         on: &[(&str, &str)],
     ) -> &mut Self {
+        self.join_typed::<E, T>(kind, "t0", on)
+    }
+
+    /// 类型化的多表 JOIN：左列按左实体 `L` 的 `L::COLUMNS` 白名单校验，
+    /// `left_alias` 指定左列所属的表别名（如多层 JOIN 中的 `t1`）。
+    ///
+    /// 与 [`join`](Self::join) 的区别：`join` 只按主表 `E` 校验左列，多 JOIN 链
+    /// 里前序 JOIN 表的列无法类型化校验（只能做标识符检查）；`join_on` 通过
+    /// 显式给出左实体类型与别名，让任意一侧都走 schema 白名单。
+    ///
+    /// `left_alias` 须为安全标识符（通常 `t0`/`t1`/…），不对它做实体存在性
+    /// 校验——调用方需保证与实际 JOIN 顺序一致。`on` 右列仍按 `T::COLUMNS`
+    /// 校验。错误延后到终结方法报 `InvalidInput`。
+    pub fn join_on<L: NOrmSchema, T: NOrmEntity>(
+        &mut self,
+        kind: NOrmJoinKind,
+        left_alias: &str,
+        on: &[(&str, &str)],
+    ) -> &mut Self {
+        self.join_typed::<L, T>(kind, left_alias, on)
+    }
+
+    /// `join` / `join_on` 的共用实现：左列按 `L` 白名单，右列按 `T` 白名单。
+    fn join_typed<L: NOrmSchema, T: NOrmEntity>(
+        &mut self,
+        kind: NOrmJoinKind,
+        left_alias: &str,
+        on: &[(&str, &str)],
+    ) -> &mut Self {
         if self.join_error.is_some() {
+            return self;
+        }
+        if !is_safe_identifier(left_alias) {
+            self.join_error = Some(format!("JOIN 左表别名 {left_alias} 不是合法标识符"));
             return self;
         }
         let alias = format!("t{}", self.joins.len() + 1);
         let mut terms = Vec::with_capacity(on.len());
         for (left, right) in on {
-            // ON 列来自编译期 schema 调用方，不做值绑定；必须是安全标识符以防注入。
-            // 能在主表 schema 找到时取规范列名（防止大小写/别名偏差）。
+            // ON 列来自编译期 schema 调用方，不做值绑定；必须走白名单防注入。
             if !is_safe_identifier(left) || !is_safe_identifier(right) {
                 self.join_error = Some(format!("JOIN ON 列名 {} / {} 不是合法标识符", left, right));
                 return self;
@@ -198,9 +230,15 @@ impl<'a, E: NOrmEntity, D: NOrmDriver> NOrmQueryBuilder<'a, E, D> {
                     return self;
                 }
             };
-            let left_col = validate_column::<E>(left).map(|c| c.name).unwrap_or(left);
+            let left_col = match validate_column::<L>(left) {
+                Ok(c) => c.name,
+                Err(err) => {
+                    self.join_error = Some(err.to_string());
+                    return self;
+                }
+            };
             terms.push(NOrmOnTerm {
-                left_alias: "t0".to_string(),
+                left_alias: left_alias.to_string(),
                 left_col: left_col.to_string(),
                 right_alias: alias.clone(),
                 right_col: right_col.to_string(),
@@ -496,7 +534,12 @@ impl<'a, E: NOrmEntity, D: NOrmDriver> NOrmQueryBuilder<'a, E, D> {
         let mut sql = if self.joins.is_empty() {
             format!("SELECT COUNT(*) AS __count FROM {}", E::TABLE)
         } else {
-            format!("SELECT COUNT(*) AS __count FROM {} AS t0", E::TABLE)
+            // JOIN 下一对多会让 COUNT(*) 按行数膨胀；按主表主键去重才是实体数。
+            format!(
+                "SELECT COUNT(DISTINCT t0.{}) AS __count FROM {} AS t0",
+                E::pk().name,
+                E::TABLE
+            )
         };
         for join in &self.joins {
             join.render(&mut sql);
@@ -750,6 +793,16 @@ mod test {
         label: String,
     }
 
+    #[allow(dead_code)]
+    #[derive(Debug, NOrmEntity)]
+    #[entity(table = "v")]
+    struct V {
+        #[entity(primary_key, column = "id")]
+        id: i64,
+        #[entity(column = "u_id")]
+        u_id: i64,
+    }
+
     /// 记录 SQL 与参数的假驱动，用于精确断言渲染结果。
     #[derive(Default)]
     struct RecordingDriver {
@@ -764,7 +817,7 @@ mod test {
 
         fn query(&mut self, sql: &str, params: &[NOrmValue]) -> Result<Vec<NOrmOwnedRow>, Error> {
             self.calls.push((sql.to_string(), params.to_vec()));
-            if sql.contains("COUNT(*)") {
+            if sql.contains("__count") {
                 Ok(vec![NOrmOwnedRow::new(
                     vec!["__count".into()],
                     vec![NOrmValue::I64(0)],
@@ -1085,7 +1138,7 @@ mod test {
         let (sql, _) = last(&drv);
         assert_eq!(
             sql,
-            "SELECT COUNT(*) AS __count FROM t AS t0 LEFT JOIN u AS t1 ON t0.a = t1.t_a"
+            "SELECT COUNT(DISTINCT t0.a) AS __count FROM t AS t0 LEFT JOIN u AS t1 ON t0.a = t1.t_a"
         );
     }
 
@@ -1166,6 +1219,46 @@ mod test {
             .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert!(drv.calls.is_empty());
+    }
+
+    #[test]
+    fn join_on_typed_left_column_in_multi_join_chain() {
+        let mut drv = RecordingDriver::default();
+        // T.a JOIN U.t_a（t0 -> t1），再 U.id JOIN V.u_id（t1 -> t2）。
+        // 第二个 JOIN 的左列 U.id 不在主表 T 白名单里，用 join_on::<U,V> 才能类型化校验。
+        NOrmQueryBuilder::<T, _>::new(&mut drv)
+            .join::<U>(NOrmJoinKind::Inner, &[("a", "t_a")])
+            .join_on::<U, V>(NOrmJoinKind::Left, "t1", &[("id", "u_id")])
+            .all()
+            .unwrap();
+        let (sql, _) = last(&drv);
+        assert_eq!(
+            sql,
+            "SELECT t0.a AS t0_a, t0.b AS t0_b, t0.c AS t0_c, t0.email AS t0_email, t1.id AS t1_id, t1.t_a AS t1_t_a, t1.label AS t1_label, t2.id AS t2_id, t2.u_id AS t2_u_id FROM t AS t0 INNER JOIN u AS t1 ON t0.a = t1.t_a LEFT JOIN v AS t2 ON t1.id = t2.u_id"
+        );
+    }
+
+    #[test]
+    fn join_on_bad_left_column_delayed_error() {
+        let mut drv = RecordingDriver::default();
+        let err = NOrmQueryBuilder::<T, _>::new(&mut drv)
+            .join::<U>(NOrmJoinKind::Inner, &[("a", "t_a")])
+            .join_on::<U, V>(NOrmJoinKind::Inner, "t1", &[("no_such_col", "u_id")])
+            .all()
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert!(drv.calls.is_empty());
+    }
+
+    #[test]
+    fn join_left_column_not_in_primary_schema_errors() {
+        // 旧行为会 fallback 到裸字符串只做标识符检查；新行为严格按 E 白名单。
+        let mut drv = RecordingDriver::default();
+        let err = NOrmQueryBuilder::<T, _>::new(&mut drv)
+            .join::<U>(NOrmJoinKind::Inner, &[("not_in_t", "t_a")])
+            .all()
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
     }
 
     #[test]

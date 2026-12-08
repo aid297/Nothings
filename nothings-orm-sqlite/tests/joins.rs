@@ -151,3 +151,17 @@ fn test_join_all_with_single_entity() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].0.name, "A");
 }
+
+#[test]
+fn test_join_count_deduplicates_by_primary_key() {
+    // 2 个作者、3 本书（作者 A 有 2 本，B 有 1 本）。
+    // JOIN 后共 3 行，但 count 应按主表主键去重得 2。
+    let mut driver = setup();
+    let mut repo = NOrmRepository::new(&mut driver);
+    let n = repo
+        .query::<Author>()
+        .join::<Book>(NOrmJoinKind::Inner, &[("id", "author_id")])
+        .count()
+        .unwrap();
+    assert_eq!(n, 2, "JOIN count 应按主表主键去重，而非按 JOIN 行数");
+}

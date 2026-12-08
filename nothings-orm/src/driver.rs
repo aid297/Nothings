@@ -23,6 +23,27 @@ pub trait NOrmDriver {
     fn commit(&mut self) -> Result<(), Error>;
     fn rollback(&mut self) -> Result<(), Error>;
 
+    /// 创建一个 savepoint，用于嵌套事务。名字由 Repository 生成
+    /// （`nothings_sp_N`），不含用户输入。
+    ///
+    /// 默认返回 `InvalidInput`，表示驱动不支持嵌套事务——手写驱动无需实现
+    /// 即可保持编译通过，嵌套调用 `transaction` 时会得到明确错误。
+    fn create_savepoint(&mut self, _name: &str) -> Result<(), Error> {
+        Err(Error::new(
+            ErrorKind::InvalidInput,
+            "该驱动不支持嵌套事务（未实现 NOrmDriver::create_savepoint）",
+        ))
+    }
+
+    /// 回滚到指定 savepoint（不释放它，由外层事务结束时统一清理）。
+    /// 默认返回 `InvalidInput`，语义同 [`create_savepoint`](Self::create_savepoint)。
+    fn rollback_to_savepoint(&mut self, _name: &str) -> Result<(), Error> {
+        Err(Error::new(
+            ErrorKind::InvalidInput,
+            "该驱动不支持嵌套事务（未实现 NOrmDriver::rollback_to_savepoint）",
+        ))
+    }
+
     /// 生成 upsert（冲突时更新）SQL 的方言尾句，例如
     /// ` ON CONFLICT(id) DO UPDATE SET name = excluded.name`（SQLite）或
     /// ` ON DUPLICATE KEY UPDATE name = VALUES(name)`（MySQL）。

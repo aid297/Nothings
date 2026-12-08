@@ -45,7 +45,7 @@
 | B23 | `AnyMap` / `AnySlice` 的 `*Trait` | `AnySliceTrait` / `AnyMapTrait` 只有声明没有实现，不要 `use`。`AnyMapTrait` 的 intended signature 为 `every -> bool` / `clean(&mut self) -> &mut Self`，与实体 `AnyMap::every`（A4，返回 `&Self`）不一致属已知状态 |
 | B24 | 集合运算 | `union` / `intersection` / `difference` 是 O(n·m) 线性查找 |
 | ORM1 | `NOrmQueryBuilder` 的 where 系列 / `NOrmCondition` 叶子 / `order_by` | 列名不在 `E::COLUMNS` 白名单时，错误延后到 `all()` / `one()` / `count()` 才以 `InvalidInput` 抛出；构造查询时不报错。错误文本不含内部哨兵前缀 |
-| ORM2 | `NOrmRepository::transaction` | 只支持单层，嵌套返回 `InvalidInput`；`Err` 路径自动 rollback 且忽略 rollback 自身错误；无 savepoint |
+| ORM2 | `NOrmRepository::transaction` | 已支持嵌套事务（2026-11-19）：第 1 层 begin/commit/rollback，嵌套层用 savepoint；依赖驱动 `create_savepoint`/`rollback_to_savepoint`，未实现者嵌套调用返回 `InvalidInput`（内置 SQLite/MySQL 已实现）。`Err` 路径必回滚、忽略回滚自身错误；同深度兄弟事务复用 savepoint 名不冲突 |
 | ORM3 | `NOrmEntity` 名字冲突 | crate 根 `nothings_orm::NOrmEntity` 是派生宏，`nothings_orm::entity::NOrmEntity` 是 trait。调用 `from_row` / `pk_value` / `column_value` 需 `use nothings_orm::entity::NOrmEntity as EntityTrait` |
 | ORM4 | `NOrmSqliteDriver::execute_batch` | 直接执行原始 SQL，不参数化；仅供 DDL/测试，禁止传用户输入 |
 | ORM5 | 派生宏生成 API 不进 JSON | `public-api.json` 只扫源码文本，不展开过程宏；`NOrmSchema` / `NOrmEntity` 的生成方法需查 crate README |
@@ -69,8 +69,8 @@
 | ORM7 | **SQLite 并发** | 一个 `NOrmSqliteDriver` 持一条连接，不是 `Sync`；并发场景每线程一个实例。连接池在 YAGNI 清单 |
 | MYSQL5 | **`NOrmMysqlDriver::execute_ddl` 原始 SQL** | 不参数化、不校验语句条数。实测 `mysql 28.0.4` 的 `query_drop` 允许分号拼接多语句，绝不接用户输入，只用于固定字面量 DDL；DDL 会隐式提交，事务内只做 DML |
 | MYSQL6 | **MySQL 连接与测试** | 一个 `NOrmMysqlDriver` 持一条连接，无连接池、非 `Sync`；`query` 全量物化，大结果集内存线性增长。集成测试强制 `NOTHINGS_MYSQL_DSN`，缺变量直接失败，账号需 `CREATE/DROP DATABASE` 权限 |
-| ORM8 | **JOIN 的 COUNT 一对多膨胀** | JOIN 下 `count()` 是 `COUNT(*)`，一对多会按行数计数而非主表实体数；需要去重请自己写裸 SQL |
-| ORM9 | **JOIN 左列只做标识符校验** | 多 JOIN 链中 `join()` 的 `on` 左列无法携带实体类型信息，只校验安全标识符（不查白名单），写错列名会在执行时报 SQL 错误而非构造期 `InvalidInput`；右列仍走 `T::COLUMNS` 白名单 |
+| ORM8 | **JOIN 的 COUNT 一对多膨胀**（已修复） | JOIN 下 `count()` 现用 `COUNT(DISTINCT t0.<pk>)`，按主表主键去重得到实体数；单表仍用 `COUNT(*)`（SQL 逐字节不变） |
+| ORM9 | **JOIN 左列类型化校验**（已修复） | `join()` 左列现按主表 `E::COLUMNS` 严格白名单校验（写错列构造期即延后报 `InvalidInput`，不再 fallback 裸标识符）；多 JOIN 链的前序表列用新增的 `join_on::<L,T>(left_alias, on)` 指定左实体类型与别名，左列按 `L::COLUMNS` 校验。`left_alias` 只校验标识符、不校验与 JOIN 顺序一致，需调用方保证 |
 | ORM10 | **`all_with` 元组长度不匹配** | 元组元素个数须等于 JOIN 数 + 1，否则投影时返回 `InvalidInput`；`all_with` 在无 JOIN 时也报 `InvalidInput` |
 | PL1 | **Preload 路径校验时机** | `preload(name)` 支持点分路径（`books.comments`），逐层批量查询；首段构造期按 `E::RELATIONS` 校验（拼错延后报 `InvalidInput` 且零 SQL），后续段在执行期由递归方法逐层校验（此时前序层查询已发生）；重叠路径自动保留最长，避免重复查询前缀层；空段（`books..author`）报 `InvalidInput` |
 | PL2 | **Preload 外键与关联字段形态** | belongs_to 的 `foreign_key` 必须是本表真实标量 DB 列名（关联字段不进 `column_value`）；双向关联必须用 `Vec<T>` / `Option<T>` 打断尺寸递归，直接互含会编译失败（E0072）；has_many/belongs_to 必须与 target/foreign_key 同时出现，关联字段不得再标 primary_key/nullable/column |
@@ -81,7 +81,7 @@
 | SD2 | **软删除的写语义** | 启用 soft_delete 时 `delete(pk)` 改 `UPDATE ... SET deleted_at=now() WHERE pk=? AND deleted_at IS NULL`；`hard_delete(pk)` 才是物理删除。`update()` 对已删行返回 0 受影响行。`insert()` 强制写 deleted_at=NULL，不依赖 DDL 默认值 |
 | TM1 | **自动时间 UTC 与时区** | `NOrmDateTime::now_utc()` 取 UTC 墙钟、微秒为 0，系统时间异常回退 epoch。MySQL 使用时间戳钩子时**必须** `connect_with_tz(orm_tz=UTC, ..)`，否则注入值被误当其它时区墙钟产生偏移；SQLite 原样写 TEXT 无此问题 |
 | TM2 | **时间戳总覆盖、不写回** | `created_at`/`updated_at` 列由 repository 注入 now_utc，**覆盖实体自带值**（无法用它回填历史时间，需裸 SQL）；`&E` 签名不变、实体字段不写回，需重新查询见新值。`update()` 把 created_at 从 SET 排除（含该标志的实体 UPDATE 列数变化），`insert()` 时 created_at == updated_at（同一 now） |
-| BT1 | **批量插入排除主键、非原子** | `insert_batch` 的 INSERT 排除主键列（依赖 DB 自增），实体自带主键被忽略；与 `insert` 共享托管列语义。单条语句参数最多 `BATCH_MAX_PARAMS`(900)，超出自动分块、每块独立 execute——**非原子**，要整体回滚请用 `transaction` 包裹。空切片返回 0 且不发 SQL |
+| BT1 | **批量插入排除主键** | `insert_batch` 的 INSERT 排除主键列（依赖 DB 自增），实体自带主键被忽略；与 `insert` 共享托管列语义。单条语句参数最多 `BATCH_MAX_PARAMS`(900)，超出自动分块。**全批原子**：不在事务中调用时自动包一层事务，已在事务中则复用外层事务。空切片返回 0 且不发 SQL |
 | BT2 | **upsert 须提供真实主键** | `upsert_batch` 的 INSERT **写入主键列**（取 `pk_value()`）以便唯一键冲突检测，与纯插入排除主键相反；调用方必须为实体填真实主键，否则冲突判断失效。更新列排除主键/软删列/created_at，保留 updated_at 用本批 now。MySQL 受影响行数语义特殊（插入计 1、更新计 2），返回值只宜判「非零」不宜当作新增行数 |
 | BT3 | **upsert 方言与驱动支持** | upsert SQL 尾句由 `NOrmDriver::upsert_sql` 生成：默认实现返回 `InvalidInput`（手写驱动零破坏）；内置 SQLite=`ON CONFLICT(pk) DO UPDATE SET c=excluded.c`、MySQL=`ON DUPLICATE KEY UPDATE c=VALUES(c)`。须在表上定义主键/唯一键，否则 MySQL 的冲突子句不生效（退化为纯插入）；尾句须以空格开头，列名来自 schema 白名单 |
 | MYSQL7 | **时区自动转换的边界** | 自动转换只对 `NOrmValue::NOrmDateTime` 生效，`NOrmValue::Text` / `I64` 一律不转（避免误伤 DECIMAL/JSON/普通字符串）。`connect_with_tz` 用 `OptsBuilder::init` 下发 `SET time_zone`，但会话设置对 DATETIME 内部无效——由驱动层墙钟换算补偿，外部直写 DATETIME 的数据不保证正确。**所有 TIMESTAMP/DATETIME 列读回一律 `NOrmValue::NOrmDateTime`，`String` 字段会读到 `InvalidData`，须改用 `NOrmDateTime` 字段**。固定偏移无 DST，不支持命名时区自动夏令时；SQLite 驱动不支持自动转换（按墙钟原样写 TEXT） |

@@ -307,6 +307,18 @@ impl NOrmDriver for NOrmMysqlDriver {
         self.conn.query_drop("ROLLBACK").map_err(to_io)
     }
 
+    fn create_savepoint(&mut self, name: &str) -> Result<(), Error> {
+        self.conn
+            .query_drop(format!("SAVEPOINT {name}"))
+            .map_err(to_io)
+    }
+
+    fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), Error> {
+        self.conn
+            .query_drop(format!("ROLLBACK TO SAVEPOINT {name}"))
+            .map_err(to_io)
+    }
+
     fn upsert_sql(
         &self,
         _table: &str,
