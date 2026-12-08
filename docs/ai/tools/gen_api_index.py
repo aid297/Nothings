@@ -112,6 +112,7 @@ ANNOTATIONS: dict[str, tuple[str, str]] = {
     "NOrmDriver::create_savepoint": ("limited", "ORM3: 嵌套事务 savepoint 支持，默认返回 InvalidInput（手写驱动零破坏）；内置 SQLite/MySQL 已实现"),
     "NOrmDriver::rollback_to_savepoint": ("limited", "ORM3: 回滚到 savepoint（不释放，随外层事务结束清理），默认返回 InvalidInput"),
     "NOrmDriver::upsert_sql": ("limited", "BT3: 方言尾句默认返回 InvalidInput（手写驱动零破坏）；内置 SQLite 用 ON CONFLICT DO UPDATE、MySQL 用 ON DUPLICATE KEY UPDATE；返回值须以空格开头，列名来自 schema 白名单"),
+    "NOrmAsyncRepository": ("limited", "AS1: 需 nothings-orm 开启 async-tokio feature；spawn_blocking 包装同步驱动，非真异步 IO；内部 Arc<Mutex<D>> 可 Clone 共享但数据库操作串行化，须在 tokio runtime 中调用"),
     # 编号说明：生成器里的 ORM1-ORM5 与 spec/30 的 ORM1-ORM7 是两套历史编号，
     # 语义已错位，本次不重排；MySQL 驱动相关标注统一用 MYSQL* 前缀。
     "NOrmMysqlDriver::execute_ddl": ("limited", "MYSQL5: 单条原始 DDL，不参数化；实测客户端允许多语句，绝不接用户输入"),

@@ -87,6 +87,7 @@
 | MYSQL7 | **时区自动转换的边界** | 自动转换只对 `NOrmValue::NOrmDateTime` 生效，`NOrmValue::Text` / `I64` 一律不转（避免误伤 DECIMAL/JSON/普通字符串）。`connect_with_tz` 用 `OptsBuilder::init` 下发 `SET time_zone`，但会话设置对 DATETIME 内部无效——由驱动层墙钟换算补偿，外部直写 DATETIME 的数据不保证正确。**所有 TIMESTAMP/DATETIME 列读回一律 `NOrmValue::NOrmDateTime`，`String` 字段会读到 `InvalidData`，须改用 `NOrmDateTime` 字段**。固定偏移无 DST，不支持命名时区自动夏令时；SQLite 驱动不支持自动转换（按墙钟原样写 TEXT） |
 | SDR1 | **Deserialize 需显式开启 feature 与派生** | `NOrmDeserialize` 只在 `nothings-orm` 开启可选 feature `serde` 时可用（默认关）；下游须同时 `#[derive(NOrmEntity, NOrmDeserialize)]` 才有 Deserialize impl。生成代码引用 ORM re-export 的 serde，下游无需直接依赖 serde；但调用 `serde_json::from_str` 仍需自己依赖 serde_json。仅支持无泛型命名字段结构体 |
 | SDR2 | **Deserialize 的形态与边界** | JSON 键按 `#[entity(column=..)]` 重命名（与 DB 列名一致）；关联字段（has_many/belongs_to）始终 `skip` 并用 Default 初始化，JSON 里带了也忽略；`Option<T>` 字段缺失为 None。`NOrmDateTime`/`NOrmUtcOffset` 只接受 Display 格式字符串（`YYYY-MM-DD HH:MM:SS[.ffffff]` / `+HH:MM`），非法值报错；`NOrmValue::Blob` 映射为 JSON 字节数组（非 base64 字符串）。**只提供 Deserialize，不提供 Serialize**——序列化请用下游自己的 serde derive |
+| AS1 | **`async-tokio` 不是真异步 IO** | 需开启 `async-tokio` feature（默认关）；`NOrmAsyncRepository` 用 `spawn_blocking` 把同步驱动操作移出 tokio 工作线程，**底层仍同步**，不提升数据库并发吞吐。`Arc<Mutex<D>>` 可 Clone 共享但操作**串行化**（单连接）；要真并发请每任务一个 Repository/连接。须在 tokio runtime 中调用；实体、查询/事务闭包与返回值须 `Send`（+`'static`）。ORM 核心 trait 与同步 API 零改动 |
 
 ## 4. 使用规则
 

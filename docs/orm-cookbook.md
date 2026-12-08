@@ -779,7 +779,7 @@ impl NOrmDriver for MyDriver {
 - 自定义错误类型（统一 `std::io::Error`）
 - SQL 日志、metrics
 
-软删除、时间戳钩子与自动时间、批量插入/upsert、嵌套事务、类型化 JOIN、JSON 反序列化（可选 feature）均已支持，见下方新增章节；其余在 Phase 2 路线里只规划未实现，见 [`ai/spec/50-orm-design.md`](ai/spec/50-orm-design.md)。
+软删除、时间戳钩子与自动时间、批量插入/upsert、嵌套事务、类型化 JOIN、JSON 反序列化（可选 feature）、异步仓储（可选 feature）均已支持，见下方新增章节；其余在 Phase 2 路线里只规划未实现，见 [`ai/spec/50-orm-design.md`](ai/spec/50-orm-design.md)。
 
 ---
 
@@ -878,6 +878,32 @@ let user: User = serde_json::from_str(
 - 核心类型 `NOrmDateTime` / `NOrmUtcOffset` 从字符串解析（Display 格式），非法值报错；`NOrmValue` 支持 null/bool/整数/浮点/字符串/字节数组。
 - **只提供 Deserialize，不提供 Serialize**；序列化请用下游自己的 serde derive。
 - 仅支持无泛型命名字段结构体；派生宏生成代码引用 ORM re-export 的 serde，下游无需直接依赖 serde（但需自己依赖 serde_json 来调用 `from_str`）。
+
+---
+
+## 20. 异步仓储（async-tokio）
+
+开启 `nothings-orm` 的可选 feature `async-tokio`（默认关）：
+
+```toml
+nothings-orm = { version = "0.0.1", features = ["async-tokio"] }
+```
+
+用 `NOrmAsyncRepository` 包装同步驱动：
+
+```rust
+let repo = NOrmAsyncRepository::new(NOrmSqliteDriver::in_memory()?);
+let id = repo.insert(user("alice")).await?;
+let got = repo.get::<User>(NOrmValue::I64(id)).await?;
+let rows = repo.query::<User, _, _>(|q| q.r#where("name", "alice").all()).await?;
+repo.transaction(|r| { r.insert(&user("bob"))?; Ok(()) }).await?;
+```
+
+- **不是真异步 IO**：底层仍是同步驱动，仅用 `spawn_blocking` 把阻塞操作移出 tokio 工作线程，避免阻塞 runtime；不提升数据库并发吞吐。
+- `NOrmAsyncRepository` 可 `Clone` 共享同一驱动（`Arc<Mutex<D>>`），但操作**串行化**；要真并发请每任务一个 Repository/连接。
+- 查询与事务用闭包式 API：闭包在阻塞线程内拿到同步 `NOrmQueryBuilder` / `NOrmRepository`，可自由组合，返回值须 `Send`。
+- 驱动只需 `D: Send`（SQLite/MySQL 均满足）；实体与闭包须 `Send + 'static`。须在 tokio runtime 下调用。
+- 同步 API 零改动，异步是纯追加能力。
 
 ---
 

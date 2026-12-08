@@ -12,3 +12,7 @@ crate-type = ["lib"]
 [dependencies]
 nothings-orm = { version = "0.0.1", path = "../nothings-orm" }
 mysql = { version = "28.0", default-features = false, features = ["minimal-rust"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+nothings-orm = { version = "0.0.1", path = "../nothings-orm", features = ["async-tokio"] }

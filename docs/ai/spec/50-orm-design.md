@@ -199,9 +199,21 @@ NOrmDriver::upsert_sql(table, pk, update_cols) -> String   // 默认 InvalidInpu
 
 用法：`cargo test --manifest-path nothings-orm/Cargo.toml --features serde`，实体加 `#[derive(NOrmDeserialize)]` 后 `serde_json::from_str::<Entity>(..)`。
 
+## Phase 9：async/tokio（spawn_blocking 包装，2026-12-08 落地）
+
+**不是真异步 IO**：底层仍是同步驱动（rusqlite / mysql），把阻塞操作移出 tokio 异步工作线程，避免阻塞 runtime。同步 API 零改动。
+
+- **可选 feature `async-tokio`（默认关）**：`tokio = ["dep:tokio"]`，底层依赖 tokio 的 `rt`（spawn_blocking）。
+- **`NOrmAsyncRepository<D>`**（`async_repository.rs`）：持有 `Arc<Mutex<D>>` 而非借用，可 `Clone` 共享；`D: Send + 'static`。每个方法在 `spawn_blocking` 内短暂持锁、构造同步 `NOrmRepository` 执行。多任务共享时数据库操作**串行化**（单连接固有限制）。
+- **方法集**：`insert/get/find_one/find_all/update/delete/hard_delete/insert_batch/upsert_batch`；`query::<E,F,T>(closure)` 闭包式查询（闭包在阻塞线程拿到同步 `NOrmQueryBuilder`，可自由组合条件/JOIN/预加载并调终结方法）；`transaction(closure)` 闭包式事务（含嵌套 savepoint，语义同同步）。实体/闭包须 `Send + 'static`，返回值须 `Send`。
+- **驱动要求**：仅 `D: Send`（两内置驱动均满足，测试有编译期断言）。新增独立异步驱动无需改核心 trait。
+- **契约 572 → 586 items**（+14：`NOrmAsyncRepository` 与 13 个方法）；struct 标注 AS1（需 feature、非真异步 IO、串行化）。
+
+用法：开启 `async-tokio` feature，`let repo = NOrmAsyncRepository::new(driver); repo.insert(e).await?;`，`#[tokio::test]` 下运行。
+
 ## 明确不做（YAGNI）
 
-async / tokio；workspace；Cargo features（唯一的例外是 `serde` 可选 feature，见 Phase 8）；新公开错误类型；thiserror / anyhow；Postgres 驱动；Migration 实现（SQL JOIN、递归 Preload 与时间戳钩子已实现，见 Phase 2/3/4/5）；trybuild；连接池、缓存、复合主键、UUID 主键、SQL 日志、metrics；改 C-ABI（仓库已移除 wasm 导出层）；`cargo fmt`；新增 CI / Dockerfile / examples / Makefile。
+真异步 IO（当前 `async-tokio` feature 只是 spawn_blocking 包装，见 Phase 9）；workspace；Cargo features（例外：`serde` 与 `async-tokio` 两个可选 feature，见 Phase 8/9）；新公开错误类型；thiserror / anyhow；Postgres 驱动；Migration 实现（SQL JOIN、递归 Preload 与时间戳钩子已实现，见 Phase 2/3/4/5）；trybuild；连接池、缓存、复合主键、UUID 主键、SQL 日志、metrics；改 C-ABI（仓库已移除 wasm 导出层）；`cargo fmt`；新增 CI / Dockerfile / examples / Makefile。
 
 MySQL 驱动已于 2026-11-18 作为独立 crate `nothings-orm-mysql` 落地，核心 / 宏 / SQLite 驱动零改动，设计见 `spec/51-mysql-driver-design.md`；本 spec 的 Phase 1 范围与验收基线不变。
 

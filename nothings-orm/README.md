@@ -104,6 +104,10 @@ repo.query::<User>().where_condition(cond).all()?;
 
 开启 `nothings-orm` 的 `serde` feature（默认关）并给实体加 `#[derive(NOrmDeserialize)]`，即可 `serde_json::from_str::<Entity>(..)`。JSON 键按 `#[entity(column = ...)]` 重命名，关联字段自动 skip，`NOrmDateTime`/`NOrmValue` 等核心类型已实现 Deserialize。**只提供 Deserialize，不提供 Serialize**。详见 cookbook §19。
 
+## 异步仓储（可选 feature `async-tokio`）
+
+开启 `async-tokio` feature 后可用 `NOrmAsyncRepository<D>`：用 `spawn_blocking` 包装同步驱动，提供 `.await` 版 CRUD、批量、闭包式 `query`/`transaction`。**不是真异步 IO**（底层仍同步，仅避免阻塞 tokio 工作线程）；`Arc<Mutex<D>>` 可 Clone 共享但操作串行化。驱动只需 `D: Send`。详见 cookbook §20。
+
 ## 错误处理
 
 所有公开 API 返回 `Result<_, std::io::Error>`，调用方按 `ErrorKind` 分支：
